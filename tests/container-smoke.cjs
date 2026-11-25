@@ -6,7 +6,9 @@ const path = require("node:path");
 
 const image = process.argv[2] || "persistent-chrome:local";
 const name = `persistent-chrome-smoke-${process.pid}`;
+const singleName = `${name}-single`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "persistent-chrome-smoke-"));
+const singleDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "persistent-chrome-single-smoke-"));
 const marker = "profile-volume-survives-restart";
 fs.writeFileSync(path.join(dataDir, "options.json"), JSON.stringify({
   vnc_password: "Smoke!42",
@@ -24,8 +26,8 @@ function docker(args, { allowFailure = false } = {}) {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function mappedPort(containerPort) {
-  const result = docker(["port", name, `${containerPort}/tcp`]);
+function mappedPort(containerPort, containerName = name) {
+  const result = docker(["port", containerName, `${containerPort}/tcp`]);
   const match = result.split(/\r?\n/).map((line) => line.match(/:(\d+)$/)).find(Boolean);
   assert.ok(match, `Docker did not publish port ${containerPort}: ${result}`);
   return Number(match[1]);
@@ -47,10 +49,10 @@ async function waitFor(url) {
   throw new Error(`Timed out waiting for ${url}: ${lastError}`);
 }
 
-async function waitForHealthy() {
+async function waitForHealthy(containerName = name) {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    const status = docker(["inspect", "--format", "{{.State.Health.Status}}", name]);
+    const status = docker(["inspect", "--format", "{{.State.Health.Status}}", containerName]);
     if (status === "healthy") return;
     if (status === "unhealthy") throw new Error("Container health check reports unhealthy");
     await delay(1000);
@@ -88,28 +90,64 @@ async function verifyCdp(port) {
 (async () => {
   try {
     docker(["run", "--detach", "--init", "--name", name,
-      "--publish", "127.0.0.1::5901", "--publish", "127.0.0.1::6081", "--publish", "127.0.0.1::9222",
+      "--publish", "127.0.0.1::5901", "--publish", "127.0.0.1::5902",
+      "--publish", "127.0.0.1::6081", "--publish", "127.0.0.1::6082",
+      "--publish", "127.0.0.1::9222", "--publish", "127.0.0.1::9223",
       "--volume", `${dataDir}:/data`, image]);
-    const cdpPort = mappedPort(9222);
-    const noVncPort = mappedPort(6081);
+    const cdpPorts = [mappedPort(9222), mappedPort(9223)];
+    const noVncPorts = [mappedPort(6081), mappedPort(6082)];
 
-    await verifyCdp(cdpPort);
-    const noVnc = await waitFor(`http://127.0.0.1:${noVncPort}/vnc.html`);
-    assert.match(await noVnc.text(), /noVNC/i);
+    await Promise.all(cdpPorts.map(verifyCdp));
+    for (const noVncPort of noVncPorts) {
+      const noVnc = await waitFor(`http://127.0.0.1:${noVncPort}/vnc.html`);
+      assert.match(await noVnc.text(), /noVNC/i);
+    }
+    assert.notEqual(
+      docker(["exec", name, "sh", "-c", "stat -c %d /data/profiles/youtube"]),
+      "",
+      "The YouTube profile directory was not created",
+    );
+    assert.notEqual(
+      docker(["exec", name, "sh", "-c", "stat -c %d /data/profiles/patreon"]),
+      "",
+      "The Patreon profile directory was not created",
+    );
     await waitForHealthy();
 
     docker(["restart", name]);
     assert.equal(fs.readFileSync(path.join(dataDir, "smoke-marker"), "utf8"), marker,
       "The persistent /data mount was lost across restart");
-    await verifyCdp(cdpPort);
+    await Promise.all(cdpPorts.map(verifyCdp));
 
     docker(["stop", "--time", "40", name]);
     const logs = docker(["logs", name]);
     assert.match(logs, /Shutdown complete/, "The add-on did not finish its shutdown handler");
-    process.stdout.write("Container smoke checks passed (CDP, noVNC, health, restart, persistent /data, shutdown).\n");
+
+    fs.writeFileSync(path.join(singleDataDir, "options.json"), JSON.stringify({
+      vnc_password: "Smoke!42",
+      instances: [{
+        name: "single", startup_url: "https://www.youtube.com/", display: 103,
+        cdp_port: 9224, vnc_port: 5905, novnc_port: 6085, extra_args: [],
+      }],
+    }));
+    docker(["run", "--detach", "--init", "--name", singleName,
+      "--publish", "127.0.0.1::5905", "--publish", "127.0.0.1::6085", "--publish", "127.0.0.1::9224",
+      "--volume", `${singleDataDir}:/data`, image]);
+    const singleCdpPort = mappedPort(9224, singleName);
+    const singleNoVncPort = mappedPort(6085, singleName);
+    await verifyCdp(singleCdpPort);
+    assert.match(await (await waitFor(`http://127.0.0.1:${singleNoVncPort}/vnc.html`)).text(), /noVNC/i);
+    await waitForHealthy(singleName);
+    docker(["stop", "--time", "40", singleName]);
+    assert.match(docker(["logs", singleName]), /Shutdown complete/,
+      "The single-instance add-on did not finish its shutdown handler");
+
+    process.stdout.write("Container smoke checks passed (two instances, one instance, CDP, noVNC, health, restart, persistent /data, shutdown).\n");
   } finally {
     docker(["rm", "--force", name], { allowFailure: true });
+    docker(["rm", "--force", singleName], { allowFailure: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(singleDataDir, { recursive: true, force: true });
   }
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);

@@ -1,16 +1,34 @@
 # Persistent Chrome Browser
 
-## Configure
+## Configure instances
 
-Set the required VNC password and optional startup URL in the add-on Configuration tab. VNC authentication accepts exactly eight printable ASCII characters. The VNC protocol uses only the first eight password characters; this add-on requires exactly eight to avoid suggesting that longer passwords add protection. The password is not written to the add-on log.
+Set an eight-character printable ASCII VNC password in the add-on Configuration tab. The VNC protocol uses only eight password characters. All configured desktops use this password.
 
-## Connect
+The defaults are two isolated browsers:
 
-- noVNC desktop: `http://<home-assistant-host>:6081/vnc.html`
-- VNC: `<home-assistant-host>:5901`
-- CDP: `http://<home-assistant-host>:9222`
+| Instance | Startup URL | noVNC | VNC | CDP |
+| --- | --- | --- | --- | --- |
+| YouTube | `https://www.youtube.com/` | `http://<host>:6081/vnc.html` | `<host>:5901` | `http://<host>:9222` |
+| Patreon | `https://www.patreon.com/` | `http://<host>:6082/vnc.html` | `<host>:5902` | `http://<host>:9223` |
 
-Chrome listens for CDP on loopback inside the container. The CDP proxy exposes the endpoint on the add-on network and rewrites debugger WebSocket URLs to the address used by the client. `/json/version`, `/json/list`, and WebSocket upgrades pass through the proxy.
+Each instance has a unique name, startup URL, X display number, CDP port, VNC port, noVNC port, and optional `extra_args` list. Configure one to five instances. Names must start with a lowercase letter or digit and contain only lowercase letters, digits, `_`, or `-`. Ports must be unique across all instances and use the predeclared slots: CDP 9222–9226, VNC 5901–5905, and noVNC 6081–6085. Display numbers must also be unique. The add-on validates every instance and argument before starting any service.
+
+Example for a single instance:
+
+```yaml
+instances:
+  - name: youtube
+    startup_url: https://www.youtube.com/
+    display: 99
+    cdp_port: 9222
+    vnc_port: 5901
+    novnc_port: 6081
+    extra_args: []
+```
+
+Chrome runs in its own process supervisor per instance. A crash restarts that instance with a bounded backoff; other browser instances continue running. Each Chrome process uses `/data/profiles/<name>`. Chrome manages its normal singleton profile lock; the supervisor removes a stale singleton symlink only when it can confirm that the symlink names a dead PID on the current container hostname. Unknown or active locks are preserved.
+
+Chrome listens for CDP on a per-instance loopback port inside the container. The CDP proxy exposes each configured CDP port and rewrites `/json/version` and `/json/list` debugger WebSocket URLs to the address used by the client. WebSocket upgrades are forwarded to Chrome.
 
 ## Security and limitations
 
@@ -18,7 +36,7 @@ VNC and noVNC require the configured password, but this is legacy VNC authentica
 
 CDP has no authentication and gives clients extensive control over Chrome, including authenticated sites. Restrict access to trusted Home Assistant network clients. Do not expose CDP to the public internet or an unauthenticated tunnel.
 
-Chrome runs as a non-root user with its sandbox enabled. The add-on does not add `--no-sandbox`; container or host policy may prevent Chrome's sandbox from starting. In that case, review the Home Assistant/Docker security policy rather than disabling the browser sandbox by default. Add-on startup never edits Chrome preferences or deletes profile data. Browser state lives in `/data/profiles/default`.
+Chrome runs as a non-root user with its sandbox enabled. The add-on rejects extra flags that override managed display/profile/CDP settings, disable security features, or hide the browser UI, including `--no-sandbox`, `--disable-web-security`, `--kiosk`, and `--incognito`. The add-on does not rewrite Chrome preferences or delete profile data. Browser state lives in `/data/profiles/<name>`.
 
 Sign-in persistence has not yet been verified on a real Home Assistant OS host.
 

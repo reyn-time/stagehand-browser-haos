@@ -9,6 +9,7 @@ unit:
 
 shell-check:
 	bash -n rootfs/usr/local/bin/start-addon rootfs/usr/local/bin/healthcheck
+	for script in rootfs/usr/local/bin/cdp-proxy.js rootfs/usr/local/bin/instance-config.js rootfs/usr/local/bin/instance-supervisor.js rootfs/usr/local/bin/chrome-supervisor.js; do node --check "$$script"; done
 
 image:
 	docker build --platform linux/amd64 --tag $(IMAGE) .

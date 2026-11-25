@@ -1,6 +1,6 @@
 name: Persistent Chrome Browser
 slug: persistent_chrome
-version: 0.1.0
+version: 0.2.0
 description: Headful Google Chrome with persistent profiles, noVNC, and CDP.
 arch:
   - amd64
@@ -9,17 +9,63 @@ boot: auto
 init: true
 ports:
   5901/tcp: 5901
+  5902/tcp: 5902
+  5903/tcp: 5903
+  5904/tcp: 5904
+  5905/tcp: 5905
   6081/tcp: 6081
+  6082/tcp: 6082
+  6083/tcp: 6083
+  6084/tcp: 6084
+  6085/tcp: 6085
   9222/tcp: 9222
+  9223/tcp: 9223
+  9224/tcp: 9224
+  9225/tcp: 9225
+  9226/tcp: 9226
 ports_description:
-  5901/tcp: Authenticated VNC desktop
-  6081/tcp: Authenticated noVNC desktop
-  9222/tcp: Unauthenticated CDP; trusted network only
+  5901/tcp: YouTube authenticated VNC desktop
+  5902/tcp: Patreon authenticated VNC desktop
+  5903/tcp: Browser 3 authenticated VNC desktop
+  5904/tcp: Browser 4 authenticated VNC desktop
+  5905/tcp: Browser 5 authenticated VNC desktop
+  6081/tcp: YouTube authenticated noVNC desktop
+  6082/tcp: Patreon authenticated noVNC desktop
+  6083/tcp: Browser 3 authenticated noVNC desktop
+  6084/tcp: Browser 4 authenticated noVNC desktop
+  6085/tcp: Browser 5 authenticated noVNC desktop
+  9222/tcp: YouTube unauthenticated CDP; trusted network only
+  9223/tcp: Patreon unauthenticated CDP; trusted network only
+  9224/tcp: Browser 3 unauthenticated CDP; trusted network only
+  9225/tcp: Browser 4 unauthenticated CDP; trusted network only
+  9226/tcp: Browser 5 unauthenticated CDP; trusted network only
 map:
   - data:rw
 options:
   vnc_password: null
-  startup_url: https://www.google.com/
+  instances:
+    - name: youtube
+      startup_url: https://www.youtube.com/
+      display: 99
+      cdp_port: 9222
+      vnc_port: 5901
+      novnc_port: 6081
+      extra_args: []
+    - name: patreon
+      startup_url: https://www.patreon.com/
+      display: 100
+      cdp_port: 9223
+      vnc_port: 5902
+      novnc_port: 6082
+      extra_args: []
 schema:
   vnc_password: password(8,8)
-  startup_url: url
+  instances:
+    - name: str
+      startup_url: url
+      display: int(1,199)
+      cdp_port: port
+      vnc_port: port
+      novnc_port: port
+      extra_args:
+        - str

@@ -32,6 +32,8 @@ RUN apt-get update \
         > /etc/apt/sources.list.d/google-chrome.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends google-chrome-stable \
+    && chrome_major="$(google-chrome --product-version | cut -d. -f1)" \
+    && test "${chrome_major}" -ge 137 \
     && groupadd --system chrome \
     && useradd --system --gid chrome --create-home --home-dir /home/chrome --shell /usr/sbin/nologin chrome \
     && chown root:root /opt/google/chrome/chrome-sandbox \
@@ -41,9 +43,9 @@ RUN apt-get update \
 
 COPY rootfs/ /
 
-RUN chmod 0755 /usr/local/bin/start-addon /usr/local/bin/healthcheck /usr/local/bin/cdp-proxy.js
+RUN chmod 0755 /usr/local/bin/start-addon /usr/local/bin/healthcheck /usr/local/bin/cdp-proxy.js /usr/local/bin/instance-config.js /usr/local/bin/instance-supervisor.js /usr/local/bin/chrome-supervisor.js
 
-EXPOSE 5901/tcp 6081/tcp 9222/tcp
+EXPOSE 5901/tcp 5902/tcp 5903/tcp 5904/tcp 5905/tcp 6081/tcp 6082/tcp 6083/tcp 6084/tcp 6085/tcp 9222/tcp 9223/tcp 9224/tcp 9225/tcp 9226/tcp
 
 HEALTHCHECK --interval=30s --timeout=8s --start-period=60s --retries=3 \
     CMD ["/usr/local/bin/healthcheck"]

@@ -20,7 +20,9 @@ jobs:
       - name: Run unit tests
         run: node --test tests/*.test.cjs
       - name: Check shell syntax
-        run: bash -n rootfs/usr/local/bin/start-addon rootfs/usr/local/bin/healthcheck
+        run: |
+          bash -n rootfs/usr/local/bin/start-addon rootfs/usr/local/bin/healthcheck
+          for script in rootfs/usr/local/bin/cdp-proxy.js rootfs/usr/local/bin/instance-config.js rootfs/usr/local/bin/instance-supervisor.js rootfs/usr/local/bin/chrome-supervisor.js; do node --check "$script"; done
 
   addon-lint:
     name: Home Assistant add-on configuration
