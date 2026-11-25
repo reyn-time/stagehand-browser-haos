@@ -26,11 +26,21 @@ function docker(args, { allowFailure = false } = {}) {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function mappedPort(containerPort, containerName = name) {
-  const result = docker(["port", containerName, `${containerPort}/tcp`]);
-  const match = result.split(/\r?\n/).map((line) => line.match(/:(\d+)$/)).find(Boolean);
-  assert.ok(match, `Docker did not publish port ${containerPort}: ${result}`);
-  return Number(match[1]);
+async function mappedPort(containerPort, containerName = name) {
+  const deadline = Date.now() + 15_000;
+  let lastResult = "Docker has not assigned the published host port yet";
+  while (Date.now() < deadline) {
+    const result = spawnSync("docker", ["port", containerName, `${containerPort}/tcp`], {
+      encoding: "utf8", timeout: 180_000,
+    });
+    lastResult = result.stderr || result.stdout || lastResult;
+    if (result.status === 0) {
+      const match = result.stdout.trim().split(/\r?\n/).map((line) => line.match(/:(\d+)$/)).find(Boolean);
+      if (match) return Number(match[1]);
+    }
+    await delay(250);
+  }
+  throw new Error(`Docker did not publish port ${containerPort} for ${containerName}: ${lastResult.trim()}`);
 }
 
 async function waitFor(url) {
@@ -94,8 +104,8 @@ async function verifyCdp(port) {
       "--publish", "127.0.0.1::6081", "--publish", "127.0.0.1::6082",
       "--publish", "127.0.0.1::9222", "--publish", "127.0.0.1::9223",
       "--volume", `${dataDir}:/data`, image]);
-    const cdpPorts = [mappedPort(9222), mappedPort(9223)];
-    const noVncPorts = [mappedPort(6081), mappedPort(6082)];
+    const cdpPorts = await Promise.all([mappedPort(9222), mappedPort(9223)]);
+    const noVncPorts = await Promise.all([mappedPort(6081), mappedPort(6082)]);
 
     await Promise.all(cdpPorts.map(verifyCdp));
     for (const noVncPort of noVncPorts) {
@@ -133,8 +143,9 @@ async function verifyCdp(port) {
     docker(["run", "--detach", "--init", "--name", singleName,
       "--publish", "127.0.0.1::5905", "--publish", "127.0.0.1::6085", "--publish", "127.0.0.1::9224",
       "--volume", `${singleDataDir}:/data`, image]);
-    const singleCdpPort = mappedPort(9224, singleName);
-    const singleNoVncPort = mappedPort(6085, singleName);
+    const [singleCdpPort, singleNoVncPort] = await Promise.all([
+      mappedPort(9224, singleName), mappedPort(6085, singleName),
+    ]);
     await verifyCdp(singleCdpPort);
     assert.match(await (await waitFor(`http://127.0.0.1:${singleNoVncPort}/vnc.html`)).text(), /noVNC/i);
     await waitForHealthy(singleName);
