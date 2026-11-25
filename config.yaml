@@ -1,0 +1,25 @@
+name: Persistent Chrome Browser
+slug: persistent_chrome
+version: 0.1.0
+description: Headful Google Chrome with persistent profiles, noVNC, and CDP.
+arch:
+  - amd64
+startup: services
+boot: auto
+init: true
+ports:
+  5901/tcp: 5901
+  6081/tcp: 6081
+  9222/tcp: 9222
+ports_description:
+  5901/tcp: Authenticated VNC desktop
+  6081/tcp: Authenticated noVNC desktop
+  9222/tcp: Unauthenticated CDP; trusted network only
+map:
+  - data:rw
+options:
+  vnc_password: null
+  startup_url: https://www.google.com/
+schema:
+  vnc_password: password(8,8)
+  startup_url: url

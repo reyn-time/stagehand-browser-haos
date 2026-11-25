@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+curl --silent --fail --max-time 3 http://127.0.0.1:9222/json/version >/dev/null
+curl --silent --fail --max-time 3 http://127.0.0.1:6081/vnc.html >/dev/null
+timeout 3 bash -c ':</dev/tcp/127.0.0.1/5901' >/dev/null 2>&1

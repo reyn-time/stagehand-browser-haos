@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+readonly DISPLAY_NUMBER=99
+readonly DISPLAY_VALUE=":${DISPLAY_NUMBER}"
+readonly PROFILE_DIR="/data/profiles/default"
+readonly RUNTIME_DIR="/run/persistent-chrome"
+readonly CHROME_CDP_PORT=9223
+readonly CDP_PROXY_PORT=9222
+readonly VNC_PORT=5901
+readonly NOVNC_PORT=6081
+
+STOPPING=0
+XVFB_PID=""
+OPENBOX_PID=""
+VNC_PID=""
+NOVNC_PID=""
+CDP_PROXY_PID=""
+CHROME_PID=""
+
+log() {
+  printf '[persistent-chrome] %s\n' "$*"
+}
+
+process_running() {
+  local state
+  state="$(ps -o stat= -p "$1" 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ -n "$state" && "$state" != Z* ]]
+}
+
+fail() {
+  log "ERROR: $*"
+  exit 1
+}
+
+stop_process() {
+  local pid="${1:-}"
+  local label="$2"
+
+  if [[ -z "$pid" ]] || ! process_running "$pid"; then
+    [[ -n "$pid" ]] && wait "$pid" 2>/dev/null || true
+    return 0
+  fi
+
+  log "Stopping ${label} gracefully"
+  kill -TERM "$pid" 2>/dev/null || true
+  for _ in {1..30}; do
+    if ! process_running "$pid"; then
+      wait "$pid" 2>/dev/null || true
+      return 0
+    fi
+    sleep 1
+  done
+
+  log "${label} did not stop within 30 seconds; terminating it"
+  kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
+shutdown() {
+  if [[ "$STOPPING" -eq 1 ]]; then
+    return
+  fi
+  STOPPING=1
+
+  # Chrome must flush its profile before the display or VNC services stop.
+  stop_process "$CHROME_PID" "Chrome"
+  stop_process "$CDP_PROXY_PID" "CDP proxy"
+  stop_process "$NOVNC_PID" "noVNC proxy"
+  stop_process "$VNC_PID" "VNC server"
+  stop_process "$OPENBOX_PID" "window manager"
+  stop_process "$XVFB_PID" "virtual display"
+  log "Shutdown complete"
+}
+
+trap shutdown INT TERM EXIT
+
+[[ -r /data/options.json ]] || fail "Home Assistant options file /data/options.json is missing"
+jq -e 'type == "object"' /data/options.json >/dev/null || fail "Home Assistant options must be a JSON object"
+
+VNC_PASSWORD="$(jq -er '.vnc_password | strings' /data/options.json)" || fail "Set a VNC password in the add-on options"
+STARTUP_URL="$(jq -er '.startup_url | strings' /data/options.json)" || fail "Set a startup URL in the add-on options"
+
+password_bytes="$(LC_ALL=C printf '%s' "$VNC_PASSWORD" | wc -c | tr -d ' ')"
+if [[ "$password_bytes" != "8" ]] || ! LC_ALL=C grep -Eq '^[!-~]{8}$' <<< "$VNC_PASSWORD"; then
+  fail "The VNC password must contain exactly 8 printable ASCII characters (VNC authentication uses an 8-character password)"
+fi
+
+if [[ ! "$STARTUP_URL" =~ ^https?://[^[:space:]]+$ ]]; then
+  fail "The startup URL must be an HTTP or HTTPS URL"
+fi
+
+install -d -m 0700 -o chrome -g chrome "$PROFILE_DIR" "$RUNTIME_DIR"
+readonly XAUTHORITY="${RUNTIME_DIR}/Xauthority"
+readonly VNC_PASSWORD_FILE="${RUNTIME_DIR}/vnc.pass"
+install -m 0600 -o chrome -g chrome /dev/null "$XAUTHORITY"
+if ! printf 'add %s MIT-MAGIC-COOKIE-1 %s\n' "$DISPLAY_VALUE" "$(mcookie)" \
+  | xauth -f "$XAUTHORITY" source -; then
+  fail "Could not prepare X display authentication"
+fi
+chown chrome:chrome "$XAUTHORITY"
+
+# Feed the password through stdin so it never appears in x11vnc's process arguments.
+if ! printf '%s\n%s\n' "$VNC_PASSWORD" "$VNC_PASSWORD" \
+  | x11vnc -storepasswd "$VNC_PASSWORD_FILE" >/dev/null 2>&1; then
+  fail "Could not create the VNC authentication file"
+fi
+chmod 0600 "$VNC_PASSWORD_FILE"
+chown chrome:chrome "$VNC_PASSWORD_FILE"
+unset VNC_PASSWORD
+
+log "Starting Xvfb on ${DISPLAY_VALUE}"
+setpriv --reuid=chrome --regid=chrome --init-groups env HOME=/home/chrome \
+  Xvfb "$DISPLAY_VALUE" -screen 0 1280x800x24 -nolisten tcp -auth "$XAUTHORITY" \
+  >/dev/null 2>&1 &
+XVFB_PID=$!
+
+export DISPLAY="$DISPLAY_VALUE"
+export XAUTHORITY
+display_ready=0
+for _ in {1..30}; do
+  if xdpyinfo -display "$DISPLAY_VALUE" >/dev/null 2>&1; then
+    display_ready=1
+    break
+  fi
+  sleep 1
+done
+[[ "$display_ready" -eq 1 ]] || fail "Xvfb did not become ready"
+
+log "Starting Openbox window manager"
+setpriv --reuid=chrome --regid=chrome --init-groups env HOME=/home/chrome \
+  openbox --sm-disable >/dev/null 2>&1 &
+OPENBOX_PID=$!
+
+log "Starting authenticated VNC on port ${VNC_PORT}"
+setpriv --reuid=chrome --regid=chrome --init-groups env HOME=/home/chrome \
+  x11vnc -display "$DISPLAY_VALUE" -auth "$XAUTHORITY" -rfbauth "$VNC_PASSWORD_FILE" \
+    -rfbport "$VNC_PORT" -listen 0.0.0.0 -forever -shared -noxdamage -quiet \
+  >/dev/null 2>&1 &
+VNC_PID=$!
+
+log "Starting noVNC on port ${NOVNC_PORT}"
+setpriv --reuid=chrome --regid=chrome --init-groups env HOME=/home/chrome \
+  websockify --web=/usr/share/novnc "$NOVNC_PORT" "127.0.0.1:${VNC_PORT}" \
+  >/dev/null 2>&1 &
+NOVNC_PID=$!
+
+log "Starting CDP proxy on port ${CDP_PROXY_PORT}"
+setpriv --reuid=chrome --regid=chrome --init-groups \
+  env HOME=/home/chrome CDP_LISTEN_PORT="$CDP_PROXY_PORT" CDP_UPSTREAM_PORT="$CHROME_CDP_PORT" \
+  node /usr/local/bin/cdp-proxy.js \
+  >/dev/null 2>&1 &
+CDP_PROXY_PID=$!
+
+launch_chrome() {
+  log "Launching Chrome with the persistent profile (the configured URL is omitted from logs)"
+  setsid setpriv --reuid=chrome --regid=chrome --init-groups \
+    env HOME=/home/chrome \
+    /opt/google/chrome/google-chrome \
+      --user-data-dir="$PROFILE_DIR" \
+      --remote-debugging-address=127.0.0.1 \
+      --remote-debugging-port="$CHROME_CDP_PORT" \
+      --no-first-run \
+      --no-default-browser-check \
+      --disable-dev-shm-usage \
+      --window-size=1280,800 \
+      "$STARTUP_URL" \
+    >/dev/null 2>&1 &
+  CHROME_PID=$!
+}
+
+wait_for_cdp() {
+  for _ in {1..60}; do
+    if [[ "$STOPPING" -eq 1 ]] || ! process_running "$CHROME_PID"; then
+      return 1
+    fi
+    if curl --silent --show-error --fail --max-time 2 \
+      "http://127.0.0.1:${CDP_PROXY_PORT}/json/version" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+restart_delay=2
+while [[ "$STOPPING" -eq 0 ]]; do
+  launch_chrome
+  if wait_for_cdp; then
+    log "Chrome CDP is ready on port ${CDP_PROXY_PORT}"
+    restart_delay=2
+  else
+    if [[ "$STOPPING" -eq 1 ]]; then
+      break
+    fi
+    log "Chrome did not become ready; restarting after ${restart_delay} seconds"
+    stop_process "$CHROME_PID" "Chrome"
+    CHROME_PID=""
+    sleep "$restart_delay"
+    restart_delay=$((restart_delay * 2))
+    (( restart_delay > 30 )) && restart_delay=30
+    continue
+  fi
+
+  if wait "$CHROME_PID"; then
+    chrome_status=0
+  else
+    chrome_status=$?
+  fi
+  CHROME_PID=""
+  if [[ "$STOPPING" -eq 1 ]]; then
+    break
+  fi
+
+  log "Chrome exited with status ${chrome_status}; restarting after ${restart_delay} seconds"
+  sleep "$restart_delay"
+  restart_delay=$((restart_delay * 2))
+  (( restart_delay > 30 )) && restart_delay=30
+done
