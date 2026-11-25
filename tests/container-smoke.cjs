@@ -1,0 +1,117 @@
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const image = process.argv[2] || "persistent-chrome:local";
+const name = `persistent-chrome-smoke-${process.pid}`;
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "persistent-chrome-smoke-"));
+const marker = "profile-volume-survives-restart";
+fs.writeFileSync(path.join(dataDir, "options.json"), JSON.stringify({
+  vnc_password: "Smoke!42",
+  startup_url: "https://www.google.com/",
+}));
+fs.writeFileSync(path.join(dataDir, "smoke-marker"), marker);
+
+function docker(args, { allowFailure = false } = {}) {
+  const result = spawnSync("docker", args, { encoding: "utf8", timeout: 180_000 });
+  if (!allowFailure && result.status !== 0) {
+    throw new Error(`docker ${args.join(" ")} failed:\n${result.stderr || result.stdout}`);
+  }
+  return result.stdout.trim();
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function mappedPort(containerPort) {
+  const result = docker(["port", name, `${containerPort}/tcp`]);
+  const match = result.split(/\r?\n/).map((line) => line.match(/:(\d+)$/)).find(Boolean);
+  assert.ok(match, `Docker did not publish port ${containerPort}: ${result}`);
+  return Number(match[1]);
+}
+
+async function waitFor(url) {
+  const deadline = Date.now() + 150_000;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      if (response.ok) return response;
+      lastError = new Error(`${url} returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(1000);
+  }
+  throw new Error(`Timed out waiting for ${url}: ${lastError}`);
+}
+
+async function waitForHealthy() {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const status = docker(["inspect", "--format", "{{.State.Health.Status}}", name]);
+    if (status === "healthy") return;
+    if (status === "unhealthy") throw new Error("Container health check reports unhealthy");
+    await delay(1000);
+  }
+  throw new Error("Container did not become healthy");
+}
+
+async function verifyCdp(port) {
+  const endpoint = `http://127.0.0.1:${port}`;
+  const versionResponse = await waitFor(`${endpoint}/json/version`);
+  const version = await versionResponse.json();
+  assert.match(version.Browser, /^Chrome\//, "CDP endpoint did not report Chrome");
+  assert.match(version.webSocketDebuggerUrl, /^ws:\/\//);
+
+  const socket = new WebSocket(version.webSocketDebuggerUrl);
+  const result = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("CDP Browser.getVersion timed out")), 10_000);
+    socket.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(new Error("CDP WebSocket connection failed"));
+    }, { once: true });
+    socket.addEventListener("open", () => socket.send(JSON.stringify({ id: 1, method: "Browser.getVersion" })));
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id === 1) {
+        clearTimeout(timer);
+        resolve(message.result);
+      }
+    });
+  });
+  assert.match(result.product, /^Chrome\//);
+  socket.close();
+}
+
+(async () => {
+  try {
+    docker(["run", "--detach", "--init", "--name", name,
+      "--publish", "127.0.0.1::5901", "--publish", "127.0.0.1::6081", "--publish", "127.0.0.1::9222",
+      "--volume", `${dataDir}:/data`, image]);
+    const cdpPort = mappedPort(9222);
+    const noVncPort = mappedPort(6081);
+
+    await verifyCdp(cdpPort);
+    const noVnc = await waitFor(`http://127.0.0.1:${noVncPort}/vnc.html`);
+    assert.match(await noVnc.text(), /noVNC/i);
+    await waitForHealthy();
+
+    docker(["restart", name]);
+    assert.equal(fs.readFileSync(path.join(dataDir, "smoke-marker"), "utf8"), marker,
+      "The persistent /data mount was lost across restart");
+    await verifyCdp(cdpPort);
+
+    docker(["stop", "--time", "40", name]);
+    const logs = docker(["logs", name]);
+    assert.match(logs, /Shutdown complete/, "The add-on did not finish its shutdown handler");
+    process.stdout.write("Container smoke checks passed (CDP, noVNC, health, restart, persistent /data, shutdown).\n");
+  } finally {
+    docker(["rm", "--force", name], { allowFailure: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+})().catch((error) => {
+  process.stderr.write(`${error.stack || error}\n`);
+  process.exitCode = 1;
+});

@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Unit tests and syntax checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run unit tests
+        run: node --test tests/*.test.cjs
+      - name: Check shell syntax
+        run: bash -n rootfs/usr/local/bin/start-addon rootfs/usr/local/bin/healthcheck
+
+  addon-lint:
+    name: Home Assistant add-on configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: frenck/action-addon-linter@v2.21.0
+        with:
+          path: .
+
+  container:
+    name: Build and container smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build amd64 image
+        run: docker build --platform linux/amd64 --tag persistent-chrome:ci .
+      - name: Exercise container lifecycle
+        run: node tests/container-smoke.cjs persistent-chrome:ci
