@@ -42,4 +42,4 @@ Sign-in persistence has not yet been verified on a real Home Assistant OS host.
 
 ## Developer checks
 
-Run `make check` for the Node unit tests and shell syntax checks. Run `make smoke` with Docker available to build the amd64 image and exercise CDP, noVNC, health, restart, the persistent `/data` mount, and orderly shutdown. GitHub Actions runs these checks and the Home Assistant add-on configuration linter on pushes and pull requests. The container smoke test does not replace installation and sign-in checks on a real Home Assistant OS host.
+Run `npm run check` on Windows for the Node unit tests and JavaScript syntax checks. On Linux, `make check` also checks shell syntax. Run `make smoke` with Docker available to build the amd64 image and exercise CDP, VNC password authentication, noVNC, health, restart, the persistent `/data` mount, and orderly shutdown. GitHub Actions runs the Linux checks and Home Assistant add-on configuration linter on pushes and pull requests. The container smoke test does not replace installation and sign-in checks on a real Home Assistant OS host.

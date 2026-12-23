@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const net = require("node:net");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -97,6 +99,55 @@ async function verifyCdp(port) {
   socket.close();
 }
 
+function reverseBits(value) {
+  let reversed = 0;
+  for (let bit = 0; bit < 8; bit += 1) reversed = (reversed << 1) | ((value >> bit) & 1);
+  return reversed;
+}
+
+async function authenticateVnc(port, password) {
+  const socket = net.createConnection({ host: "127.0.0.1", port });
+  socket.setTimeout(10_000);
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  const chunks = socket[Symbol.asyncIterator]();
+  let buffered = Buffer.alloc(0);
+  async function readExact(size) {
+    while (buffered.length < size) {
+      const next = await chunks.next();
+      if (next.done) throw new Error("VNC server closed during authentication");
+      buffered = Buffer.concat([buffered, next.value]);
+    }
+    const value = buffered.subarray(0, size);
+    buffered = buffered.subarray(size);
+    return value;
+  }
+
+  try {
+    const version = await readExact(12);
+    assert.match(version.toString("ascii"), /^RFB 003\.008\n$/);
+    socket.write(version);
+    const securityCount = (await readExact(1))[0];
+    const securityTypes = await readExact(securityCount);
+    if (!securityTypes.includes(2)) throw new Error("VNC server did not offer password authentication");
+    socket.write(Buffer.from([2]));
+    const challenge = await readExact(16);
+
+    const passwordBytes = Buffer.alloc(8);
+    Buffer.from(password, "ascii").copy(passwordBytes, 0, 0, 8);
+    const key = Buffer.from([...passwordBytes].map(reverseBits));
+    const tripleDesKey = Buffer.concat([key, key, key]);
+    const cipher = crypto.createCipheriv("des-ede3", tripleDesKey, null);
+    cipher.setAutoPadding(false);
+    socket.write(Buffer.concat([cipher.update(challenge), cipher.final()]));
+    return (await readExact(4)).readUInt32BE(0) === 0;
+  } finally {
+    socket.destroy();
+  }
+}
+
 (async () => {
   try {
     docker(["run", "--detach", "--init", "--name", name, "--cap-add", "SYS_ADMIN",
@@ -105,9 +156,14 @@ async function verifyCdp(port) {
       "--publish", "127.0.0.1::9222", "--publish", "127.0.0.1::9223",
       "--volume", `${dataDir}:/data`, image]);
     let cdpPorts = await Promise.all([mappedPort(9222), mappedPort(9223)]);
+    const vncPorts = await Promise.all([mappedPort(5901), mappedPort(5902)]);
     const noVncPorts = await Promise.all([mappedPort(6081), mappedPort(6082)]);
 
     await Promise.all(cdpPorts.map(verifyCdp));
+    assert.deepEqual(await Promise.all(vncPorts.map((port) => authenticateVnc(port, "Smoke!42"))), [true, true],
+      "Configured VNC password did not authenticate to both browser desktops");
+    assert.equal(await authenticateVnc(vncPorts[0], "Wrong!42"), false,
+      "VNC accepted an incorrect password");
     for (const noVncPort of noVncPorts) {
       const noVnc = await waitFor(`http://127.0.0.1:${noVncPort}/vnc.html`);
       assert.match(await noVnc.text(), /noVNC/i);
@@ -153,7 +209,10 @@ async function verifyCdp(port) {
     const [singleCdpPort, singleNoVncPort] = await Promise.all([
       mappedPort(9224, singleName), mappedPort(6085, singleName),
     ]);
+    const singleVncPort = await mappedPort(5905, singleName);
     await verifyCdp(singleCdpPort);
+    assert.equal(await authenticateVnc(singleVncPort, "Smoke!42"), true,
+      "Configured VNC password did not authenticate to the single browser desktop");
     assert.match(await (await waitFor(`http://127.0.0.1:${singleNoVncPort}/vnc.html`)).text(), /noVNC/i);
     await waitForHealthy(singleName);
     docker(["stop", "--time", "40", singleName]);
