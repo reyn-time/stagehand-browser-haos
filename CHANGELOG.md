@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Add Home Assistant repository installation and one/multiple instance configuration guidance.
+- Document the pinned Stagehand 4.5.0 client install, model-provider requirements, and observe/extract/act connection example.
+- Clarify debugger URL handling, session control risks, trusted-network restrictions, and the unverified real-HAOS persistence status.
+
 ## 0.3.0
 
 - Pin Stagehand v4.5.0 in the image build and export its extension archive to a stable path.

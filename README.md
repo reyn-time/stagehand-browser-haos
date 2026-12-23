@@ -1,31 +1,61 @@
 # Persistent Chrome Browser
 
+Home Assistant OS add-on for up to five independent, headful Google Chrome Stable browsers. Each instance has its own persistent profile, authenticated VNC/noVNC desktop, and CDP endpoint for automation clients. Chrome 137 or later is required.
+
+## Install
+
+1. In Home Assistant, open **Settings → Add-ons → Add-on Store → ⋮ → Repositories**.
+2. Add this repository URL, open **Persistent Chrome Browser**, and select **Install**.
+3. In **Configuration**, set an eight-character printable ASCII `vnc_password`. VNC accepts at most eight password characters.
+4. Review or edit the `instances` list, then start the add-on.
+5. Open the per-instance noVNC URL below and sign into sites manually. Profiles are stored at `/data/profiles/<name>`.
+
+Default instances:
+
+| Instance | noVNC desktop | VNC | CDP |
+| --- | --- | --- | --- |
+| YouTube | `http://<home-assistant-host>:6081/vnc.html` | `<host>:5901` | `http://<host>:9222` |
+| Patreon | `http://<home-assistant-host>:6082/vnc.html` | `<host>:5902` | `http://<host>:9223` |
+
+The full configuration reference, security details, and troubleshooting steps are in [DOCS.md](DOCS.md).
+
 ## Stagehand v4
 
-The image pins `@browserbasehq/stagehand` 4.5.0 during its build and exports the SDK's official extension archive to `/usr/share/stagehand/extension.zip`, with the unpacked files at `/usr/share/stagehand/extension`. Each Chrome instance enables `--enable-unsafe-extension-debugging` and allows only the Stagehand extension's local CDP origin; its supervisor uses the pinned SDK's `localBrowser.connect()` flow to install and verify the extension in that instance before health checks pass. Chrome 137+ no longer supports relying on `--load-extension` in official Stable builds. The extension is installed independently into each profile without replacing profile data.
+The image pins `@browserbasehq/stagehand` **4.5.0** and exports its official extension archive using `getExtensionArchive()` to `/usr/share/stagehand/extension.zip`. The extension is installed separately into each Chrome profile through the SDK's CDP extension-debugging flow. Chrome starts with `--enable-unsafe-extension-debugging`; this setup does not depend on `--load-extension`.
 
-Connect from a Node.js 20+ client with the pinned or newer Stagehand v4 SDK. Keep one active Stagehand client per browser instance. Call `browser.disconnect()` to detach and reconnect later; do not call `browser.close()` for an add-on-owned Chrome process.
+Install Stagehand 4.5.0 in your Node.js 20+ automation project. The add-on does not require a Browserbase account or subscription. Stagehand still needs credentials for whichever model provider you choose; these are configured in the automation client, separately from this add-on.
+
+Example using the YouTube instance. Supply an instruction appropriate to the site you have open:
 
 ```js
 import { localBrowser, Stagehand } from "@browserbasehq/stagehand";
+import { z } from "zod";
 
 const browser = await localBrowser.connect({ cdpUrl: "http://homeassistant.local:9222" });
-const stagehand = await Stagehand.create({ browser, model: { modelName: "openai/gpt-4.1-mini", apiKey: process.env.OPENAI_API_KEY } });
-const [page] = await browser.context.pages();
-console.log(await page.title());
-await stagehand.close();
-await browser.disconnect();
+const stagehand = await Stagehand.create({
+  browser,
+  model: { modelName: "openai/gpt-4.1-mini", apiKey: process.env.OPENAI_API_KEY },
+});
+
+try {
+  const { data: actions } = await stagehand.observe("Find the search box");
+  console.log(actions);
+  const { data: result } = await stagehand.extract(
+    "Describe the page currently displayed",
+    z.object({ summary: z.string() }),
+  );
+  console.log(result);
+  await stagehand.act("Search for browser automation");
+} finally {
+  await stagehand.close();
+  await browser.disconnect();
+}
 ```
 
-The endpoint is unauthenticated CDP and must remain on a trusted network. If the Stagehand client reaches Chrome through a different address from the one Chrome itself can reach, set `extensionCdpUrl` to the browser-local WebSocket URL described in DOCS.md. No Browserbase account is used or required.
+Connect to Patreon with `cdpUrl: "http://homeassistant.local:9223"`. Keep one active Stagehand client per instance. `browser.disconnect()` detaches while leaving Chrome, tabs, and profile running; reconnect later with `localBrowser.connect()`. Do not use `browser.close()` for an add-on-owned browser. If the client cannot reach Chrome's loopback debugger URL embedded in `/json/version`, pass an `extensionCdpUrl` that is reachable from inside Chrome, such as `ws://127.0.0.1:20099/devtools/browser/<browser-id>`; see [DOCS.md](DOCS.md) for how to find it.
 
-A Home Assistant OS add-on for up to five headful, persistent Google Chrome Stable instances, each with its own profile, authenticated VNC/noVNC desktop, and local-network CDP endpoint. Chrome 137 or later is required.
+## Security
 
-Install this repository in Home Assistant, install **Persistent Chrome Browser**, set an eight-character VNC password, then start the add-on. The default YouTube and Patreon instances open at:
+CDP is unauthenticated and grants extensive control over the browser, including authenticated sessions. VNC/noVNC use legacy password protection, and traffic is unencrypted. Restrict all these ports to trusted network clients or use a VPN/encrypted tunnel. Never expose CDP, VNC, or noVNC to the public internet or through an unauthenticated tunnel. See [DOCS.md](DOCS.md#security-and-limitations) for the Chrome sandbox capability and other limits.
 
-- YouTube: noVNC `http://<home-assistant-host>:6081/vnc.html`, VNC `<home-assistant-host>:5901`, CDP `http://<home-assistant-host>:9222`
-- Patreon: noVNC `http://<home-assistant-host>:6082/vnc.html`, VNC `<home-assistant-host>:5902`, CDP `http://<home-assistant-host>:9223`
-
-Configure one to five entries under the add-on's `instances` option. Each entry needs a unique lowercase name, HTTP(S) startup URL, virtual display number, and unique CDP, VNC, and noVNC ports. `extra_args` is a list of Chrome flag tokens; flags that change managed profile/debugger settings, disable security, or hide the regular browser UI are rejected before startup. Browser profiles are stored separately under `/data/profiles/<name>`.
-
-Ports 5901–5905, 6081–6085, and 9222–9226 are predeclared for five instances. The add-on requests the broad `SYS_ADMIN` Linux capability so Chrome can keep its sandbox enabled inside the container. CDP is unauthenticated and grants control of the signed-in browser session. VNC/noVNC and CDP connections are unencrypted; keep these ports on a trusted network or use a VPN/encrypted tunnel, and never forward them to the public internet. See [DOCS.md](DOCS.md) for configuration, security, and troubleshooting details.
+Authentication persistence has not been verified on real Home Assistant OS hardware.

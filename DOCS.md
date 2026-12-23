@@ -4,27 +4,88 @@
 
 The Docker build installs the exact `@browserbasehq/stagehand` 4.5.0 package, calls its `getExtensionArchive()`, and extracts the returned archive to `/usr/share/stagehand/extension`. Chrome Stable 137+ rejects the historical `--load-extension` startup approach, so each managed Chrome process enables `--enable-unsafe-extension-debugging` and allowlists the pinned Stagehand extension's origin for its browser-local CDP WebSocket. Before the instance becomes healthy, its supervisor uses the pinned SDK's `localBrowser.connect()` against Chrome's loopback CDP endpoint; the SDK installs/discovers the unpacked extension using Chrome's extension debugging protocol, then disconnects. This runs independently for each instance and is retried after Chrome restarts. The allowlist is limited to the Stagehand extension origin; the public CDP proxy remains unauthenticated and must stay on a trusted network. Extension state is kept per browser profile by Chrome and does not overwrite profile files.
 
-Example client (Node.js 20+):
+## Install and connect an automation client
+
+Install Node.js 20+ and the exact tested SDK version in the automation project. Install Zod for typed extraction:
+
+```sh
+npm install @browserbasehq/stagehand@4.5.0 zod
+```
+
+The add-on itself uses the same pinned SDK version, 4.5.0, to create the extension archive and install it in each configured browser. The add-on needs Chrome 137 or later for Stagehand v4's disconnect lifecycle. No Browserbase subscription is required. Local browser calls do require a separately configured model provider and its API key; this example uses OpenAI.
+
+Connect to one instance and exercise observe, extract, and act:
 
 ```js
 import { localBrowser, Stagehand } from "@browserbasehq/stagehand";
+import { z } from "zod";
 
 const browser = await localBrowser.connect({
   cdpUrl: "http://homeassistant.local:9222",
   // Optional when the extension needs Chrome's loopback endpoint directly:
   // extensionCdpUrl: "ws://127.0.0.1:20099/devtools/browser/<browser-id>",
 });
-const stagehand = await Stagehand.create({
-  browser,
+const stagehand = await Stagehand.create({ browser,
   model: { modelName: "openai/gpt-4.1-mini", apiKey: process.env.OPENAI_API_KEY },
 });
-const [page] = await browser.context.pages();
-console.log(await page.title());
-await stagehand.close();
-await browser.disconnect();
+try {
+  const { data: actions } = await stagehand.observe("Find the search box");
+  console.log(actions);
+  const { data: details } = await stagehand.extract(
+    "Summarize the page currently displayed",
+    z.object({ summary: z.string() }),
+  );
+  console.log(details);
+  await stagehand.act("Search for browser automation");
+} finally {
+  await stagehand.close();
+  await browser.disconnect();
+}
 ```
 
-Use one active Stagehand client per instance. `browser.disconnect()` detaches without stopping Chrome; `browser.close()` closes it and must not be used for an add-on-owned browser. Reconnect with `localBrowser.connect()` and create a new Stagehand instance. Stagehand model provider credentials are supplied by the client and do not imply a Browserbase account or subscription. The CDP endpoint has no authentication and controls the signed-in browser, so restrict it to trusted clients.
+For the Patreon instance, change the CDP URL to `http://homeassistant.local:9223`. Keep one active Stagehand client per instance; a second active client is rejected. `browser.disconnect()` detaches without stopping Chrome; `browser.close()` must not be used to stop an add-on-owned browser. Reconnect with `localBrowser.connect()` and create a new Stagehand instance. The CDP endpoint has no authentication and controls the signed-in browser, so restrict it to trusted clients.
+
+## Installation and configuration
+
+1. Add this repository in Home Assistant under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**.
+2. Install **Persistent Chrome Browser** and set an eight-character printable ASCII `vnc_password` in its Configuration tab.
+3. Keep the default `instances` list for YouTube and Patreon, or replace it with one to five entries. Use unique names, display numbers, and ports. Allowed port slots are CDP 9222–9226, VNC 5901–5905, and noVNC 6081–6085. Each `extra_args` entry must be one Chrome flag token; managed profile, debugger, security, and UI flags are rejected.
+4. Start the add-on. Open `http://<host>:6081/vnc.html` and `http://<host>:6082/vnc.html` (or the configured noVNC ports) and sign into sites manually.
+
+Single-instance example:
+
+```yaml
+instances:
+  - name: youtube
+    startup_url: https://www.youtube.com/
+    display: 99
+    cdp_port: 9222
+    vnc_port: 5901
+    novnc_port: 6081
+    extra_args: []
+```
+
+Two-instance example (the defaults):
+
+```yaml
+instances:
+  - name: youtube
+    startup_url: https://www.youtube.com/
+    display: 99
+    cdp_port: 9222
+    vnc_port: 5901
+    novnc_port: 6081
+    extra_args: []
+  - name: patreon
+    startup_url: https://www.patreon.com/
+    display: 100
+    cdp_port: 9223
+    vnc_port: 5902
+    novnc_port: 6082
+    extra_args: []
+```
+
+For three to five instances, copy an entry and choose another unique name, display, and port from each allowed slot range. Profiles are independent at `/data/profiles/<name>`; the add-on's `/data` mapping is the persistent storage boundary.
 
 ## Configure instances
 
