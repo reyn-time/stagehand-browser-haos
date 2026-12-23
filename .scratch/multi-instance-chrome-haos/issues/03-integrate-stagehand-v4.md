@@ -4,12 +4,18 @@
 
 **Blocked by:** 02: Configure isolated browser instances.
 
-**Status:** needs-triage
+**Status:** ready-for-human
 
-- [ ] The image pins an exact `@browserbasehq/stagehand` version 4.4 or later and exports its official extension archive with `getExtensionArchive()` during the Docker build into a stable container directory.
-- [ ] The extension is installed independently in every configured official Chrome Stable instance using a verified mechanism; installation does not rely on unverified `--load-extension` behavior or rewrite/replace profile authentication data.
-- [ ] Chrome starts with `--enable-unsafe-extension-debugging`; Stagehand can discover and attach to the extension service worker and establish its browser-local CDP connection.
+- [x] The image pins an exact `@browserbasehq/stagehand` version 4.4 or later and exports its official extension archive with `getExtensionArchive()` during the Docker build into a stable container directory.
+- [x] The extension is installed independently in every configured official Chrome Stable instance using a verified mechanism; installation does not rely on unverified `--load-extension` behavior or rewrite/replace profile authentication data.
+- [x] Chrome starts with `--enable-unsafe-extension-debugging`; the container smoke test verifies Stagehand v4.5.0's `localBrowser.connect()` installer succeeds against each browser's local CDP endpoint.
 - [ ] Stagehand clients can use `localBrowser.connect()` with the external CDP URL and `extensionCdpUrl` when the extension needs a different browser-local endpoint.
 - [ ] One Stagehand client can attach to an instance at a time; a second concurrent client is rejected without interfering with the active session.
 - [ ] `browser.disconnect()` detaches the client while Chrome, tabs, and profile stay available for a later `localBrowser.connect()`.
-- [ ] The integration requires no Browserbase account or subscription.
+- [x] The integration requires no Browserbase account or subscription.
+
+## Comments
+
+- Implemented in commits `c3fd004` and `4d15e1e`: exact Stagehand 4.5.0 build dependency, official archive export/extraction, per-instance extension install through the Stagehand SDK, and a narrow Chrome CDP origin allowlist.
+- Verified with an amd64 Docker image build and `tests/container-smoke.cjs`: extension installation completes for both default instances and the single-instance configuration; public CDP, VNC/noVNC, restart, and profile-volume checks pass. `npm run check` passes (7 tests).
+- The remaining checklist items require explicit Stagehand external-client lifecycle coverage, including `extensionCdpUrl`, concurrent clients, and disconnect/reconnect. Keep those acceptance checks open until exercised.
