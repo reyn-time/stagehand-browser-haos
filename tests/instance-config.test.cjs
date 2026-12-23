@@ -40,6 +40,7 @@ test("rejects invalid names, URLs, ports, instance counts, and managed or unsafe
     (i) => { i[0].extra_args = ["--user-data-dir=/tmp/other"]; },
     (i) => { i[0].extra_args = ["--no-sandbox"]; },
     (i) => { i[0].extra_args = ["--enable-unsafe-extension-debugging"]; },
+    (i) => { i[0].extra_args = ["--remote-allow-origins=*"]; },
     (i) => { i[0].extra_args = ["--kiosk"]; },
   ];
   for (const mutate of invalid) {

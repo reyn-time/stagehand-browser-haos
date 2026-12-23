@@ -10,6 +10,7 @@ const defaults = [
 
 const managedFlags = [
   /^--enable-unsafe-extension-debugging(?:=|$)/i,
+  /^--remote-allow-origins(?:=|$)/i,
   /^--(?:user-data-dir|profile-directory|remote-debugging-(?:address|port|pipe)|display)(?:=|$)/i,
   /^--(?:no-sandbox|disable-web-security|disable-site-isolation-trials|disable-features|ignore-certificate-errors(?:-spki-list)?|allow-insecure-localhost|allow-running-insecure-content|disable-extensions)(?:=|$)/i,
   /^--(?:kiosk|incognito|app(?:-|=|$)|start-fullscreen|no-startup-window|headless)(?:=|$)/i,

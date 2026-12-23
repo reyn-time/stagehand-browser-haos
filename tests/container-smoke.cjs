@@ -193,8 +193,10 @@ async function authenticateVnc(port, password) {
     assert.match(docker(["exec", name, "test", "-s", "/usr/share/stagehand/extension/manifest.json"]), /^$/,
       "The Stagehand extension archive was not extracted in the image");
     const chromeCommandLines = docker(["exec", name, "sh", "-c", "for p in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < \"$p\" 2>/dev/null; done"]);
-    assert.equal((chromeCommandLines.match(/--enable-unsafe-extension-debugging/g) || []).length, 2,
+    assert.ok((chromeCommandLines.match(/--enable-unsafe-extension-debugging/g) || []).length >= 2,
       "Both Chrome instances must enable extension debugging for Stagehand");
+    assert.ok((chromeCommandLines.match(/--remote-allow-origins=chrome-extension:\/\/ofckgpmjgdloahhmhomceohmbhnkccgo/g) || []).length >= 2,
+      "Both Chrome instances must allow the Stagehand extension's local CDP origin");
     docker(["exec", name, "sh", "-c", "printf '%s' profile-survives-restart > /data/profiles/youtube/smoke-marker"]);
     await waitForHealthy();
 

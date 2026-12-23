@@ -2,7 +2,7 @@
 
 ## Stagehand v4
 
-The image pins `@browserbasehq/stagehand` 4.5.0 during its build and exports the SDK's official extension archive to `/usr/share/stagehand/extension.zip`, with the unpacked files at `/usr/share/stagehand/extension`. Each Chrome instance starts with `--enable-unsafe-extension-debugging`; its supervisor uses the pinned SDK's `localBrowser.connect()` flow to install and verify the extension in that instance before health checks pass. Chrome 137+ no longer supports relying on `--load-extension` in official Stable builds. The extension is installed independently into each profile without replacing profile data.
+The image pins `@browserbasehq/stagehand` 4.5.0 during its build and exports the SDK's official extension archive to `/usr/share/stagehand/extension.zip`, with the unpacked files at `/usr/share/stagehand/extension`. Each Chrome instance enables `--enable-unsafe-extension-debugging` and allows only the Stagehand extension's local CDP origin; its supervisor uses the pinned SDK's `localBrowser.connect()` flow to install and verify the extension in that instance before health checks pass. Chrome 137+ no longer supports relying on `--load-extension` in official Stable builds. The extension is installed independently into each profile without replacing profile data.
 
 Connect from a Node.js 20+ client with the pinned or newer Stagehand v4 SDK. Keep one active Stagehand client per browser instance. Call `browser.disconnect()` to detach and reconnect later; do not call `browser.close()` for an add-on-owned Chrome process.
 

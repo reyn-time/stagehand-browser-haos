@@ -102,6 +102,7 @@ async function main() {
     "--no-default-browser-check",
     "--disable-dev-shm-usage",
     "--enable-unsafe-extension-debugging",
+    "--remote-allow-origins=chrome-extension://ofckgpmjgdloahhmhomceohmbhnkccgo",
     "--window-size=1280,800",
     ...instance.extra_args,
     instance.startup_url,
