@@ -72,6 +72,17 @@ async function waitForHealthy(containerName = name) {
   throw new Error("Container did not become healthy");
 }
 
+async function waitForStagehandInstall(containerName = name) {
+  const deadline = Date.now() + 150_000;
+  while (Date.now() < deadline) {
+    const logs = docker(["logs", containerName]);
+    if ((logs.match(/Stagehand extension installed and verified through localBrowser.connect\(\)/g) || []).length >=
+      (containerName === name ? 2 : 1)) return;
+    await delay(1000);
+  }
+  throw new Error(`Stagehand extension installer did not complete for ${containerName}`);
+}
+
 async function verifyCdp(port) {
   const endpoint = `http://127.0.0.1:${port}`;
   const versionResponse = await waitFor(`${endpoint}/json/version`);
@@ -160,6 +171,7 @@ async function authenticateVnc(port, password) {
     const noVncPorts = await Promise.all([mappedPort(6081), mappedPort(6082)]);
 
     await Promise.all(cdpPorts.map(verifyCdp));
+    await waitForStagehandInstall();
     assert.deepEqual(await Promise.all(vncPorts.map((port) => authenticateVnc(port, "Smoke!42"))), [true, true],
       "Configured VNC password did not authenticate to both browser desktops");
     assert.equal(await authenticateVnc(vncPorts[0], "Wrong!42"), false,
@@ -178,6 +190,11 @@ async function authenticateVnc(port, password) {
       "",
       "The Patreon profile directory was not created",
     );
+    assert.match(docker(["exec", name, "test", "-s", "/usr/share/stagehand/extension/manifest.json"]), /^$/,
+      "The Stagehand extension archive was not extracted in the image");
+    const chromeCommandLines = docker(["exec", name, "sh", "-c", "for p in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < \"$p\" 2>/dev/null; done"]);
+    assert.equal((chromeCommandLines.match(/--enable-unsafe-extension-debugging/g) || []).length, 2,
+      "Both Chrome instances must enable extension debugging for Stagehand");
     docker(["exec", name, "sh", "-c", "printf '%s' profile-survives-restart > /data/profiles/youtube/smoke-marker"]);
     await waitForHealthy();
 
@@ -211,6 +228,7 @@ async function authenticateVnc(port, password) {
     ]);
     const singleVncPort = await mappedPort(5905, singleName);
     await verifyCdp(singleCdpPort);
+    await waitForStagehandInstall(singleName);
     assert.equal(await authenticateVnc(singleVncPort, "Smoke!42"), true,
       "Configured VNC password did not authenticate to the single browser desktop");
     assert.match(await (await waitFor(`http://127.0.0.1:${singleNoVncPort}/vnc.html`)).text(), /noVNC/i);
@@ -219,7 +237,7 @@ async function authenticateVnc(port, password) {
     assert.match(docker(["logs", singleName]), /Shutdown complete/,
       "The single-instance add-on did not finish its shutdown handler");
 
-    process.stdout.write("Container smoke checks passed (two instances, one instance, CDP, noVNC, health, restart, persistent /data, shutdown).\n");
+    process.stdout.write("Container smoke checks passed (two instances, one instance, Stagehand extension install/archive/flag, CDP, noVNC, health, restart, persistent /data, shutdown).\n");
   } finally {
     docker(["rm", "--force", name], { allowFailure: true });
     docker(["rm", "--force", singleName], { allowFailure: true });

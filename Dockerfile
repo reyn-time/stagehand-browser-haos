@@ -1,4 +1,9 @@
-FROM debian:bookworm-slim
+FROM node:22-bookworm-slim AS stagehand-extension
+WORKDIR /stagehand
+RUN npm install --no-save --package-lock=false @browserbasehq/stagehand@4.5.0
+RUN node --input-type=module -e 'import { writeFile } from "node:fs/promises"; import { getExtensionArchive } from "@browserbasehq/stagehand"; await writeFile("/stagehand-extension.zip", await getExtensionArchive());'
+
+FROM node:22-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -15,7 +20,6 @@ RUN apt-get update \
         fonts-noto-core \
         gnupg \
         jq \
-        nodejs \
         novnc \
         openbox \
         procps \
@@ -24,6 +28,7 @@ RUN apt-get update \
         x11-utils \
         x11vnc \
         xauth \
+        unzip \
         xvfb \
     && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
         | gpg --dearmor --yes -o /usr/share/keyrings/google-chrome.gpg \
@@ -42,6 +47,15 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY rootfs/ /
+COPY --from=stagehand-extension /stagehand-extension.zip /usr/share/stagehand/extension.zip
+COPY --from=stagehand-extension /stagehand/node_modules /usr/local/lib/node_modules
+ENV NODE_PATH=/usr/local/lib/node_modules
+
+RUN install -d -o root -g root -m 0755 /usr/share/stagehand/extension \
+    && ln -s /usr/local/lib/node_modules /usr/local/bin/node_modules \
+    && unzip -q /usr/share/stagehand/extension.zip -d /usr/share/stagehand/extension \
+    && test -s /usr/share/stagehand/extension/manifest.json \
+    && chmod -R a+rX /usr/share/stagehand
 
 RUN chmod 0755 /usr/local/bin/start-addon /usr/local/bin/healthcheck /usr/local/bin/cdp-proxy.js /usr/local/bin/instance-config.js /usr/local/bin/instance-supervisor.js /usr/local/bin/chrome-supervisor.js
 

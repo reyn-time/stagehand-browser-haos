@@ -101,13 +101,28 @@ async function main() {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-dev-shm-usage",
+    "--enable-unsafe-extension-debugging",
     "--window-size=1280,800",
     ...instance.extra_args,
     instance.startup_url,
   ];
   log("Starting Chrome with the persistent instance profile");
+  const extensionReadyFile = path.join(runtimeDirectory, "stagehand-extension-ready");
+  fs.rmSync(extensionReadyFile, { force: true });
   chromeSupervisor = spawn("node", ["/usr/local/bin/chrome-supervisor.js", "--", "/opt/google/chrome/google-chrome", ...chromeArgs], {
     env, stdio: "inherit",
+  });
+  const extensionInstall = spawn("node", ["/usr/local/bin/stagehand-extension-install.mjs", `http://127.0.0.1:${chromeCdpPort}`, extensionReadyFile], {
+    env, stdio: "inherit",
+  });
+  children.set("Stagehand extension installer", extensionInstall);
+  extensionInstall.once("exit", (code) => {
+    children.delete("Stagehand extension installer");
+    if (code !== 0 && !stopping) {
+      process.stderr.write(`[${instance.name}] Stagehand extension installation failed (${code})\n`);
+      process.exitCode = 1;
+      shutdown();
+    }
   });
   chromeSupervisor.once("exit", (code, signal) => {
     if (!stopping) {

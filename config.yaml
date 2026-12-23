@@ -1,6 +1,6 @@
 name: Persistent Chrome Browser
 slug: persistent_chrome
-version: 0.2.0
+version: 0.3.0
 description: Headful Google Chrome with persistent profiles, noVNC, and CDP.
 arch:
   - amd64

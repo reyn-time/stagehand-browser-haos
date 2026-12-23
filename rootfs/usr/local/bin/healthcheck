@@ -7,6 +7,8 @@ while IFS= read -r instance; do
   cdp="$(jq -r '.cdp_port' <<<"$instance")"
   vnc="$(jq -r '.vnc_port' <<<"$instance")"
   novnc="$(jq -r '.novnc_port' <<<"$instance")"
+  name="$(jq -r '.name' <<<"$instance")"
+  [[ -s "/run/persistent-chrome/${name}/stagehand-extension-ready" ]]
   curl --silent --fail --max-time 3 "http://127.0.0.1:${cdp}/json/version" >/dev/null
   curl --silent --fail --max-time 3 "http://127.0.0.1:${novnc}/vnc.html" >/dev/null
   timeout 3 bash -c ":</dev/tcp/127.0.0.1/${vnc}" >/dev/null 2>&1

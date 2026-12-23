@@ -10,7 +10,7 @@ const testFiles = fs.readdirSync(path.join(root, "tests"))
   .map((file) => path.join(root, "tests", file));
 const syntaxFiles = [
   ...fs.readdirSync(path.join(root, "rootfs", "usr", "local", "bin"))
-    .filter((file) => file.endsWith(".js"))
+    .filter((file) => file.endsWith(".js") || file.endsWith(".mjs"))
     .map((file) => path.join(root, "rootfs", "usr", "local", "bin", file)),
   ...fs.readdirSync(path.join(root, "tests"))
     .filter((file) => file.endsWith(".cjs"))

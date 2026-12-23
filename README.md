@@ -1,5 +1,24 @@
 # Persistent Chrome Browser
 
+## Stagehand v4
+
+The image pins `@browserbasehq/stagehand` 4.5.0 during its build and exports the SDK's official extension archive to `/usr/share/stagehand/extension.zip`, with the unpacked files at `/usr/share/stagehand/extension`. Each Chrome instance starts with `--enable-unsafe-extension-debugging`; its supervisor uses the pinned SDK's `localBrowser.connect()` flow to install and verify the extension in that instance before health checks pass. Chrome 137+ no longer supports relying on `--load-extension` in official Stable builds. The extension is installed independently into each profile without replacing profile data.
+
+Connect from a Node.js 20+ client with the pinned or newer Stagehand v4 SDK. Keep one active Stagehand client per browser instance. Call `browser.disconnect()` to detach and reconnect later; do not call `browser.close()` for an add-on-owned Chrome process.
+
+```js
+import { localBrowser, Stagehand } from "@browserbasehq/stagehand";
+
+const browser = await localBrowser.connect({ cdpUrl: "http://homeassistant.local:9222" });
+const stagehand = await Stagehand.create({ browser, model: { modelName: "openai/gpt-4.1-mini", apiKey: process.env.OPENAI_API_KEY } });
+const [page] = await browser.context.pages();
+console.log(await page.title());
+await stagehand.close();
+await browser.disconnect();
+```
+
+The endpoint is unauthenticated CDP and must remain on a trusted network. If the Stagehand client reaches Chrome through a different address from the one Chrome itself can reach, set `extensionCdpUrl` to the browser-local WebSocket URL described in DOCS.md. No Browserbase account is used or required.
+
 A Home Assistant OS add-on for up to five headful, persistent Google Chrome Stable instances, each with its own profile, authenticated VNC/noVNC desktop, and local-network CDP endpoint. Chrome 137 or later is required.
 
 Install this repository in Home Assistant, install **Persistent Chrome Browser**, set an eight-character VNC password, then start the add-on. The default YouTube and Patreon instances open at:

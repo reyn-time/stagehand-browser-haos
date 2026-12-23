@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Pin Stagehand v4.5.0 in the image build and export its extension archive to a stable path.
+- Install the extension independently in each Chrome profile through Stagehand's CDP connection flow.
+- Enable Chrome extension debugging and document Stagehand connect/disconnect usage.
+- Extend container smoke coverage for extension installation, the archive, and Chrome startup flag.
+
 ## 0.2.0
 
 - Configure one to five independently supervised Chrome instances with isolated persistent profiles and desktop/CDP ports.

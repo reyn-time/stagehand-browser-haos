@@ -1,5 +1,31 @@
 # Persistent Chrome Browser
 
+## Stagehand v4
+
+The Docker build installs the exact `@browserbasehq/stagehand` 4.5.0 package, calls its `getExtensionArchive()`, and extracts the returned archive to `/usr/share/stagehand/extension`. Chrome Stable 137+ rejects the historical `--load-extension` startup approach, so each managed Chrome process enables `--enable-unsafe-extension-debugging`. Before the instance becomes healthy, its supervisor uses the pinned SDK's `localBrowser.connect()` against Chrome's loopback CDP endpoint; the SDK installs/discovers the unpacked extension using Chrome's extension debugging protocol, then disconnects. This runs independently for each instance and is retried after Chrome restarts. Extension state is kept per browser profile by Chrome and does not overwrite profile files.
+
+Example client (Node.js 20+):
+
+```js
+import { localBrowser, Stagehand } from "@browserbasehq/stagehand";
+
+const browser = await localBrowser.connect({
+  cdpUrl: "http://homeassistant.local:9222",
+  // Optional when the extension needs Chrome's loopback endpoint directly:
+  // extensionCdpUrl: "ws://127.0.0.1:20099/devtools/browser/<browser-id>",
+});
+const stagehand = await Stagehand.create({
+  browser,
+  model: { modelName: "openai/gpt-4.1-mini", apiKey: process.env.OPENAI_API_KEY },
+});
+const [page] = await browser.context.pages();
+console.log(await page.title());
+await stagehand.close();
+await browser.disconnect();
+```
+
+Use one active Stagehand client per instance. `browser.disconnect()` detaches without stopping Chrome; `browser.close()` closes it and must not be used for an add-on-owned browser. Reconnect with `localBrowser.connect()` and create a new Stagehand instance. Stagehand model provider credentials are supplied by the client and do not imply a Browserbase account or subscription. The CDP endpoint has no authentication and controls the signed-in browser, so restrict it to trusted clients.
+
 ## Configure instances
 
 Set an eight-character printable ASCII VNC password in the add-on Configuration tab. The VNC protocol uses only eight password characters. All configured desktops use this password.
