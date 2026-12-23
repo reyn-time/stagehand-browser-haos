@@ -78,9 +78,25 @@ async function waitForStagehandInstall(containerName = name) {
     const logs = docker(["logs", containerName]);
     if ((logs.match(/Stagehand extension installed and verified through localBrowser.connect\(\)/g) || []).length >=
       (containerName === name ? 2 : 1)) return;
+    if (logs.includes("Could not install the Stagehand extension before timeout:")) {
+      throw new Error(`Stagehand extension installer failed for ${containerName}: ${stagehandLogTail(logs)}`);
+    }
     await delay(1000);
   }
-  throw new Error(`Stagehand extension installer did not complete for ${containerName}`);
+  throw new Error(`Stagehand extension installer did not complete for ${containerName}: ${stagehandLogTail(docker(["logs", containerName]))}`);
+}
+
+function stagehandLogTail(logs) {
+  return logs.split(/\r?\n/).filter((line) => /stagehand|remote-allow-origins|extension/i.test(line)).slice(-12).join("\n");
+}
+
+function verifyStagehandLifecycle(containerName, hostPort, chromeCdpPort) {
+  const localVersion = JSON.parse(docker(["exec", containerName, "node", "-e",
+    `fetch('http://127.0.0.1:${chromeCdpPort}/json/version').then((response) => response.json()).then((value) => process.stdout.write(JSON.stringify(value)))`]));
+  docker(["cp", path.join(__dirname, "stagehand-lifecycle-smoke.mjs"), `${containerName}:/usr/local/bin/stagehand-lifecycle-smoke.mjs`]);
+  const output = docker(["exec", containerName, "node", "/usr/local/bin/stagehand-lifecycle-smoke.mjs",
+    `http://host.docker.internal:${hostPort}`, localVersion.webSocketDebuggerUrl]);
+  assert.match(output, /external connect, concurrent-client rejection, disconnect, and reconnect passed/i);
 }
 
 async function verifyCdp(port) {
@@ -172,6 +188,8 @@ async function authenticateVnc(port, password) {
 
     await Promise.all(cdpPorts.map(verifyCdp));
     await waitForStagehandInstall();
+    verifyStagehandLifecycle(name, cdpPorts[0], 20099);
+    verifyStagehandLifecycle(name, cdpPorts[1], 20100);
     assert.deepEqual(await Promise.all(vncPorts.map((port) => authenticateVnc(port, "Smoke!42"))), [true, true],
       "Configured VNC password did not authenticate to both browser desktops");
     assert.equal(await authenticateVnc(vncPorts[0], "Wrong!42"), false,
@@ -231,6 +249,7 @@ async function authenticateVnc(port, password) {
     const singleVncPort = await mappedPort(5905, singleName);
     await verifyCdp(singleCdpPort);
     await waitForStagehandInstall(singleName);
+    verifyStagehandLifecycle(singleName, singleCdpPort, 20103);
     assert.equal(await authenticateVnc(singleVncPort, "Smoke!42"), true,
       "Configured VNC password did not authenticate to the single browser desktop");
     assert.match(await (await waitFor(`http://127.0.0.1:${singleNoVncPort}/vnc.html`)).text(), /noVNC/i);
@@ -239,7 +258,7 @@ async function authenticateVnc(port, password) {
     assert.match(docker(["logs", singleName]), /Shutdown complete/,
       "The single-instance add-on did not finish its shutdown handler");
 
-    process.stdout.write("Container smoke checks passed (two instances, one instance, Stagehand extension install/archive/flag, CDP, noVNC, health, restart, persistent /data, shutdown).\n");
+    process.stdout.write("Container smoke checks passed (Stagehand extension install/archive/flag and connect/concurrency/disconnect/reconnect, two instances, one instance, CDP, noVNC, health, restart, persistent /data, shutdown).\n");
   } finally {
     docker(["rm", "--force", name], { allowFailure: true });
     docker(["rm", "--force", singleName], { allowFailure: true });

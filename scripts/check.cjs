@@ -13,7 +13,7 @@ const syntaxFiles = [
     .filter((file) => file.endsWith(".js") || file.endsWith(".mjs"))
     .map((file) => path.join(root, "rootfs", "usr", "local", "bin", file)),
   ...fs.readdirSync(path.join(root, "tests"))
-    .filter((file) => file.endsWith(".cjs"))
+    .filter((file) => file.endsWith(".cjs") || file.endsWith(".mjs"))
     .map((file) => path.join(root, "tests", file)),
 ];
 
