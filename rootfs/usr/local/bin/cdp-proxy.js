@@ -49,7 +49,10 @@ function rewriteDebuggerUrls(value, endpoint) {
 }
 
 function forwardedHeaders(headers, upstreamHost, upstreamPort) {
-  const result = { ...headers, host: `${upstreamHost}:${upstreamPort}` };
+  // Chrome's CDP server rejects the IP-literal Host header even when its
+  // listener is bound to loopback. Use the localhost name for both HTTP and
+  // WebSocket requests while connecting to the loopback address underneath.
+  const result = { ...headers, host: `localhost:${upstreamPort}` };
   for (const header of HOP_BY_HOP_HEADERS) delete result[header];
   result["accept-encoding"] = "identity";
   return result;
@@ -122,9 +125,10 @@ function createCdpProxy({
     const headers = forwardedHeaders(request.headers, upstreamHost, upstreamPort);
     headers.connection = "Upgrade";
     headers.upgrade = "websocket";
-    // CDP is intentionally limited to the trusted host network. The proxy provides
-    // Chrome's localhost origin while preserving the client's WebSocket upgrade.
-    headers.origin = "http://localhost";
+    // Node CDP clients can send a synthetic Origin, which Chrome rejects unless
+    // remote-allow-origins is widened. The proxy is exposed only on the trusted
+    // Home Assistant network, so remove Origin before forwarding to Chrome.
+    delete headers.origin;
 
     const proxyRequest = http.request({
       hostname: upstreamHost,

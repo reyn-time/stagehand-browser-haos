@@ -31,7 +31,7 @@ fi
 chown chrome:chrome "$NORMALIZED_OPTIONS"
 chmod 0600 "$NORMALIZED_OPTIONS"
 VNC_PASSWORD="$(jq -er '.vnc_password | strings' /data/options.json)" || fail "Set a VNC password in the add-on options"
-printf '%s\n%s\n' "$VNC_PASSWORD" "$VNC_PASSWORD" \
+printf '%s\n%s\ny\n' "$VNC_PASSWORD" "$VNC_PASSWORD" \
   | x11vnc -storepasswd "$VNC_PASSWORD_FILE" >/dev/null 2>&1 \
   || fail "Could not create the VNC authentication file"
 unset VNC_PASSWORD

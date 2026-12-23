@@ -99,12 +99,12 @@ async function verifyCdp(port) {
 
 (async () => {
   try {
-    docker(["run", "--detach", "--init", "--name", name,
+    docker(["run", "--detach", "--init", "--name", name, "--cap-add", "SYS_ADMIN",
       "--publish", "127.0.0.1::5901", "--publish", "127.0.0.1::5902",
       "--publish", "127.0.0.1::6081", "--publish", "127.0.0.1::6082",
       "--publish", "127.0.0.1::9222", "--publish", "127.0.0.1::9223",
       "--volume", `${dataDir}:/data`, image]);
-    const cdpPorts = await Promise.all([mappedPort(9222), mappedPort(9223)]);
+    let cdpPorts = await Promise.all([mappedPort(9222), mappedPort(9223)]);
     const noVncPorts = await Promise.all([mappedPort(6081), mappedPort(6082)]);
 
     await Promise.all(cdpPorts.map(verifyCdp));
@@ -122,11 +122,18 @@ async function verifyCdp(port) {
       "",
       "The Patreon profile directory was not created",
     );
+    docker(["exec", name, "sh", "-c", "printf '%s' profile-survives-restart > /data/profiles/youtube/smoke-marker"]);
     await waitForHealthy();
 
     docker(["restart", name]);
     assert.equal(fs.readFileSync(path.join(dataDir, "smoke-marker"), "utf8"), marker,
       "The persistent /data mount was lost across restart");
+    cdpPorts = await Promise.all([mappedPort(9222), mappedPort(9223)]);
+    assert.equal(
+      docker(["exec", name, "cat", "/data/profiles/youtube/smoke-marker"]),
+      "profile-survives-restart",
+      "The Chrome profile data was lost across container restart",
+    );
     await Promise.all(cdpPorts.map(verifyCdp));
 
     docker(["stop", "--time", "40", name]);
@@ -140,7 +147,7 @@ async function verifyCdp(port) {
         cdp_port: 9224, vnc_port: 5905, novnc_port: 6085, extra_args: [],
       }],
     }));
-    docker(["run", "--detach", "--init", "--name", singleName,
+    docker(["run", "--detach", "--init", "--name", singleName, "--cap-add", "SYS_ADMIN",
       "--publish", "127.0.0.1::5905", "--publish", "127.0.0.1::6085", "--publish", "127.0.0.1::9224",
       "--volume", `${singleDataDir}:/data`, image]);
     const [singleCdpPort, singleNoVncPort] = await Promise.all([

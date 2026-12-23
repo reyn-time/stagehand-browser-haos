@@ -7,6 +7,8 @@ arch:
 startup: services
 boot: auto
 init: true
+privileged:
+  - SYS_ADMIN
 ports:
   5901/tcp: 5901
   5902/tcp: 5902

@@ -98,7 +98,8 @@ test("CDP proxy forwards WebSocket upgrades to Chrome", async (t) => {
 
   assert.match(response, /101 Switching Protocols/);
   assert.equal(observedRequest.url, "/devtools/browser/session");
-  assert.equal(observedRequest.headers.origin, "http://localhost");
+  assert.match(observedRequest.headers.host, /^localhost:\d+$/);
+  assert.equal(observedRequest.headers.origin, undefined);
   client.write("probe");
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error("WebSocket payload did not reach Chrome and return")), 2000);
