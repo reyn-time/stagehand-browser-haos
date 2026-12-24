@@ -192,7 +192,7 @@ async function authenticateVnc(port, password) {
     const vncPorts = await Promise.all([mappedPort(5901), mappedPort(5902)]);
     const noVncPorts = await Promise.all([mappedPort(6081), mappedPort(6082)]);
 
-    await Promise.all(cdpPorts.map(verifyCdp));
+    await Promise.all(cdpPorts.map((port) => verifyCdp(port)));
     await waitForStagehandInstall();
     verifyStagehandLifecycle(name, cdpPorts[0], 20099);
     verifyStagehandLifecycle(name, cdpPorts[1], 20100);
@@ -233,7 +233,7 @@ async function authenticateVnc(port, password) {
       "profile-survives-restart",
       "The Chrome profile data was lost across container restart",
     );
-    await Promise.all(cdpPorts.map(verifyCdp));
+    await Promise.all(cdpPorts.map((port) => verifyCdp(port)));
 
     docker(["stop", "--time", "40", name]);
     const logs = docker(["logs", name]);
