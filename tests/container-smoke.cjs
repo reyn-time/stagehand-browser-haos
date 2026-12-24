@@ -99,9 +99,15 @@ function verifyStagehandLifecycle(containerName, hostPort, chromeCdpPort) {
   assert.match(output, /external connect, concurrent-client rejection, disconnect, and reconnect passed/i);
 }
 
-async function verifyCdp(port) {
+async function verifyCdp(port, containerName = name) {
   const endpoint = `http://127.0.0.1:${port}`;
-  const versionResponse = await waitFor(`${endpoint}/json/version`);
+  let versionResponse;
+  try {
+    versionResponse = await waitFor(`${endpoint}/json/version`);
+  } catch (error) {
+    const logs = docker(["logs", containerName], { allowFailure: true });
+    throw new Error(`${error.message}\nContainer ${containerName} logs:\n${logs || "(no container logs)"}`);
+  }
   const version = await versionResponse.json();
   assert.match(version.Browser, /^Chrome\//, "CDP endpoint did not report Chrome");
   assert.match(version.webSocketDebuggerUrl, /^ws:\/\//);
@@ -247,7 +253,7 @@ async function authenticateVnc(port, password) {
       mappedPort(9224, singleName), mappedPort(6085, singleName),
     ]);
     const singleVncPort = await mappedPort(5905, singleName);
-    await verifyCdp(singleCdpPort);
+    await verifyCdp(singleCdpPort, singleName);
     await waitForStagehandInstall(singleName);
     verifyStagehandLifecycle(singleName, singleCdpPort, 20103);
     assert.equal(await authenticateVnc(singleVncPort, "Smoke!42"), true,

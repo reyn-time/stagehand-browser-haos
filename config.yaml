@@ -1,12 +1,10 @@
 name: Persistent Chrome Browser
 slug: persistent_chrome
-version: 0.4.0
+version: 0.4.1
 description: Headful Google Chrome with persistent profiles, noVNC, and CDP.
 arch:
   - amd64
 startup: services
-boot: auto
-init: true
 privileged:
   - SYS_ADMIN
 ports:
@@ -42,7 +40,7 @@ ports_description:
   9225/tcp: Browser 4 unauthenticated CDP; trusted network only
   9226/tcp: Browser 5 unauthenticated CDP; trusted network only
 map:
-  - data:rw
+  - type: data
 options:
   vnc_password: null
   instances:

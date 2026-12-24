@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Update the app manifest to the current Home Assistant schema and remove default-valued settings.
+- Make the Chrome supervisor shutdown test pass on both Unix and Windows signal semantics.
+- Include container startup logs when the CDP smoke check fails.
+
 ## 0.4.0
 
 - Add Home Assistant repository installation and one/multiple instance configuration guidance.

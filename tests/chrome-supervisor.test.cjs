@@ -44,5 +44,6 @@ test("restarts only its own crashed browser process and stops cleanly", async (t
       resolve({ code, signal });
     });
   });
-  assert.equal(status.signal, "SIGTERM");
+  assert.ok(status.signal === "SIGTERM" || status.code === 0,
+    `Supervisor did not stop cleanly: exit code ${status.code}, signal ${status.signal}`);
 });
