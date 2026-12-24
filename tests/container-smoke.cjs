@@ -29,6 +29,16 @@ function docker(args, { allowFailure = false } = {}) {
   return result.stdout.trim();
 }
 
+function removeSmokeDirectory(directory) {
+  const permissions = spawnSync("docker", ["run", "--rm", "--user", "0", "--volume", `${directory}:/cleanup`,
+    image, "sh", "-c", "chmod -R a+rwX /cleanup"], { encoding: "utf8", timeout: 30_000 });
+  if (permissions.status !== 0) {
+    process.stderr.write(`Could not make smoke-test data removable: ${permissions.stderr || permissions.error || "unknown error"}\n`);
+    return;
+  }
+  fs.rmSync(directory, { recursive: true, force: true });
+}
+
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function mappedPort(containerPort, containerName = name) {
@@ -271,8 +281,8 @@ async function authenticateVnc(port, password) {
   } finally {
     docker(["rm", "--force", name], { allowFailure: true });
     docker(["rm", "--force", singleName], { allowFailure: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    fs.rmSync(singleDataDir, { recursive: true, force: true });
+    removeSmokeDirectory(dataDir);
+    removeSmokeDirectory(singleDataDir);
   }
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);
