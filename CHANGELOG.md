@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Forward instance worker errors from the privilege-drop command to the add-on log.
+
 ## 0.4.1
 
 - Update the app manifest to the current Home Assistant schema and remove default-valued settings.

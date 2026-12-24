@@ -50,7 +50,8 @@ supervise_instance() {
   while [[ "$instance_stopping" -eq 0 ]]; do
     log "Starting instance ${name}"
     setpriv --reuid=chrome --regid=chrome --init-groups \
-      node /usr/local/bin/instance-supervisor.js "$instance_json" "$VNC_PASSWORD_FILE" &
+      node /usr/local/bin/instance-supervisor.js "$instance_json" "$VNC_PASSWORD_FILE" \
+      2> >(while IFS= read -r line; do log "Instance ${name}: ${line}"; done) &
     child_pid=$!
     if wait "$child_pid"; then
       child_pid=""
