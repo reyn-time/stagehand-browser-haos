@@ -12,7 +12,7 @@ Install Node.js 20+ and the exact tested SDK version in the automation project. 
 npm install @browserbasehq/stagehand@4.5.0 zod
 ```
 
-The add-on itself uses the same pinned SDK version, 4.5.0, to create the extension archive and install it in each configured browser. The add-on needs Chrome 137 or later for Stagehand v4's disconnect lifecycle. No Browserbase subscription is required. Local browser calls do require a separately configured model provider and its API key; this example uses OpenAI.
+The app itself uses the same pinned SDK version, 4.5.0, to create the extension archive and install it in each configured browser. The app needs Chrome 137 or later for Stagehand v4's disconnect lifecycle. No Browserbase subscription is required. Local browser calls do require a separately configured model provider and its API key; this example uses OpenAI.
 
 Connect to one instance and exercise observe, extract, and act:
 
@@ -43,14 +43,20 @@ try {
 }
 ```
 
-For the Patreon instance, change the CDP URL to `http://homeassistant.local:9223`. Keep one active Stagehand client per instance; a second active client is rejected. `browser.disconnect()` detaches without stopping Chrome; `browser.close()` must not be used to stop an add-on-owned browser. Reconnect with `localBrowser.connect()` and create a new Stagehand instance. The CDP endpoint has no authentication and controls the signed-in browser, so restrict it to trusted clients.
+For the Patreon instance, change the CDP URL to `http://homeassistant.local:9223`. Keep one active Stagehand client per instance; a second active client is rejected. `browser.disconnect()` detaches without stopping Chrome; `browser.close()` must not be used to stop an app-managed browser. Reconnect with `localBrowser.connect()` and create a new Stagehand instance. The CDP endpoint has no authentication and controls the signed-in browser, so restrict it to trusted clients.
 
 ## Installation and configuration
 
-1. Add this repository in Home Assistant under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**.
+1. Add this repository in Home Assistant under **Settings → Apps → Install apps → ⋮ → Repositories**.
 2. Install **Persistent Chrome Browser** and set an eight-character printable ASCII `vnc_password` in its Configuration tab.
 3. Keep the default `instances` list for YouTube and Patreon, or replace it with one to five entries. Use unique names, display numbers, and ports. Allowed port slots are CDP 9222–9226, VNC 5901–5905, and noVNC 6081–6085. Each `extra_args` entry must be one Chrome flag token; managed profile, debugger, security, and UI flags are rejected.
-4. Start the add-on. Open `http://<host>:6081/vnc.html` and `http://<host>:6082/vnc.html` (or the configured noVNC ports) and sign into sites manually.
+4. Start the app. Open `http://<host>:6081/vnc.html` and `http://<host>:6082/vnc.html` (or the configured noVNC ports) and sign into sites manually.
+
+The first install builds the image on the Home Assistant host. It downloads system packages, Google Chrome Stable, and the pinned Stagehand SDK, so it can take several minutes depending on the host's performance and internet connection. Later starts reuse the built image.
+
+### Startup log messages
+
+Chrome runs in a minimal container without a system D-Bus service or audio device. Chrome may log D-Bus connection errors and ALSA `No such file or directory` messages for those unavailable services; these are expected and do not prevent the browser from starting. `Created TensorFlow Lite XNNPACK delegate for CPU` is an informational message. `WebGL1 blocklisted` means GPU-backed WebGL is unavailable in that environment; ordinary browsing works, while pages that require WebGL may not render correctly. `DevTools listening` and `Stagehand extension installed and verified through localBrowser.connect()` indicate that Chrome and the Stagehand extension started.
 
 Single-instance example:
 
@@ -85,11 +91,11 @@ instances:
     extra_args: []
 ```
 
-For three to five instances, copy an entry and choose another unique name, display, and port from each allowed slot range. Profiles are independent at `/data/profiles/<name>`; the add-on's `/data` mapping is the persistent storage boundary.
+For three to five instances, copy an entry and choose another unique name, display, and port from each allowed slot range. Profiles are independent at `/data/profiles/<name>`; the app's `/data` mapping is the persistent storage boundary.
 
 ## Configure instances
 
-Set an eight-character printable ASCII VNC password in the add-on Configuration tab. The VNC protocol uses only eight password characters. All configured desktops use this password.
+Set an eight-character printable ASCII VNC password in the app's Configuration tab. The VNC protocol uses only eight password characters. All configured desktops use this password.
 
 The defaults are two isolated browsers:
 
@@ -98,7 +104,7 @@ The defaults are two isolated browsers:
 | YouTube | `https://www.youtube.com/` | `http://<host>:6081/vnc.html` | `<host>:5901` | `http://<host>:9222` |
 | Patreon | `https://www.patreon.com/` | `http://<host>:6082/vnc.html` | `<host>:5902` | `http://<host>:9223` |
 
-Each instance has a unique name, startup URL, X display number, CDP port, VNC port, noVNC port, and optional `extra_args` list. Configure one to five instances. Names must start with a lowercase letter or digit and contain only lowercase letters, digits, `_`, or `-`. Ports must be unique across all instances and use the predeclared slots: CDP 9222–9226, VNC 5901–5905, and noVNC 6081–6085. Display numbers must also be unique. The add-on validates every instance and argument before starting any service.
+Each instance has a unique name, startup URL, X display number, CDP port, VNC port, noVNC port, and optional `extra_args` list. Configure one to five instances. Names must start with a lowercase letter or digit and contain only lowercase letters, digits, `_`, or `-`. Ports must be unique across all instances and use the predeclared slots: CDP 9222–9226, VNC 5901–5905, and noVNC 6081–6085. Display numbers must also be unique. The app validates every instance and argument before starting any service.
 
 Example for a single instance:
 
@@ -123,7 +129,7 @@ VNC and noVNC require the configured password, but this is legacy VNC authentica
 
 CDP has no authentication and gives clients extensive control over Chrome, including authenticated sites. The proxy removes the WebSocket `Origin` header because Node clients send synthetic origins that Chrome rejects; this means CDP relies on trusted-network restrictions rather than browser-origin checks. Restrict access to trusted Home Assistant network clients. Do not expose CDP to the public internet or an unauthenticated tunnel.
 
-Chrome runs as a non-root user with its sandbox enabled. The add-on requests the `SYS_ADMIN` Linux capability because Chrome's setuid sandbox must create namespaces and the container's default capability set does not permit that. This is a broad capability that increases the impact of a container compromise; Home Assistant may also lower the app security rating for it. The request does not disable Chrome's sandbox. The add-on rejects extra flags that override managed display/profile/CDP settings, disable security features, or hide the browser UI, including `--no-sandbox`, `--disable-web-security`, `--kiosk`, and `--incognito`. The add-on does not rewrite Chrome preferences or delete profile data. Browser state lives in `/data/profiles/<name>`.
+Chrome runs as a non-root user with its sandbox enabled. The app requests the `SYS_ADMIN` Linux capability because Chrome's setuid sandbox must create namespaces and the container's default capability set does not permit that. This is a broad capability that increases the impact of a container compromise; Home Assistant may also lower the app security rating for it. The request does not disable Chrome's sandbox. The app rejects extra flags that override managed display/profile/CDP settings, disable security features, or hide the browser UI, including `--no-sandbox`, `--disable-web-security`, `--kiosk`, and `--incognito`. The app does not rewrite Chrome preferences or delete profile data. Browser state lives in `/data/profiles/<name>`.
 
 Sign-in persistence has not yet been verified on a real Home Assistant OS host.
 
