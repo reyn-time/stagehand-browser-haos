@@ -11,6 +11,9 @@ const name = `persistent-chrome-smoke-${process.pid}`;
 const singleName = `${name}-single`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "persistent-chrome-smoke-"));
 const singleDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "persistent-chrome-single-smoke-"));
+// The add-on drops to the chrome user; make the bind-mounted data root traversable like HAOS /data.
+fs.chmodSync(dataDir, 0o755);
+fs.chmodSync(singleDataDir, 0o755);
 const marker = "profile-volume-survives-restart";
 fs.writeFileSync(path.join(dataDir, "options.json"), JSON.stringify({
   vnc_password: "Smoke!42",
