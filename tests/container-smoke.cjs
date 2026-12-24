@@ -103,12 +103,12 @@ function stagehandLogTail(logs) {
   return logs.split(/\r?\n/).filter((line) => /stagehand|remote-allow-origins|extension/i.test(line)).slice(-12).join("\n");
 }
 
-function verifyStagehandLifecycle(containerName, hostPort, chromeCdpPort) {
+function verifyStagehandLifecycle(containerName, cdpPort, chromeCdpPort) {
   const localVersion = JSON.parse(docker(["exec", containerName, "node", "-e",
     `fetch('http://127.0.0.1:${chromeCdpPort}/json/version').then((response) => response.json()).then((value) => process.stdout.write(JSON.stringify(value)))`]));
   docker(["cp", path.join(__dirname, "stagehand-lifecycle-smoke.mjs"), `${containerName}:/usr/local/bin/stagehand-lifecycle-smoke.mjs`]);
   const output = docker(["exec", containerName, "node", "/usr/local/bin/stagehand-lifecycle-smoke.mjs",
-    `http://host.docker.internal:${hostPort}`, localVersion.webSocketDebuggerUrl]);
+    `http://127.0.0.1:${cdpPort}`, localVersion.webSocketDebuggerUrl]);
   assert.match(output, /external connect, concurrent-client rejection, disconnect, and reconnect passed/i);
 }
 
@@ -207,8 +207,8 @@ async function authenticateVnc(port, password) {
 
     await Promise.all(cdpPorts.map((port) => verifyCdp(port)));
     await waitForStagehandInstall();
-    verifyStagehandLifecycle(name, cdpPorts[0], 20099);
-    verifyStagehandLifecycle(name, cdpPorts[1], 20100);
+    verifyStagehandLifecycle(name, 9222, 20099);
+    verifyStagehandLifecycle(name, 9223, 20100);
     assert.deepEqual(await Promise.all(vncPorts.map((port) => authenticateVnc(port, "Smoke!42"))), [true, true],
       "Configured VNC password did not authenticate to both browser desktops");
     assert.equal(await authenticateVnc(vncPorts[0], "Wrong!42"), false,
@@ -268,7 +268,7 @@ async function authenticateVnc(port, password) {
     const singleVncPort = await mappedPort(5905, singleName);
     await verifyCdp(singleCdpPort, singleName);
     await waitForStagehandInstall(singleName);
-    verifyStagehandLifecycle(singleName, singleCdpPort, 20103);
+    verifyStagehandLifecycle(singleName, 9224, 20103);
     assert.equal(await authenticateVnc(singleVncPort, "Smoke!42"), true,
       "Configured VNC password did not authenticate to the single browser desktop");
     assert.match(await (await waitFor(`http://127.0.0.1:${singleNoVncPort}/vnc.html`)).text(), /noVNC/i);
