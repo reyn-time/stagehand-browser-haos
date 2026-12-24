@@ -59,3 +59,7 @@ Connect to Patreon with `cdpUrl: "http://homeassistant.local:9223"`. Keep one ac
 CDP is unauthenticated and grants extensive control over the browser, including authenticated sessions. VNC/noVNC use legacy password protection, and traffic is unencrypted. Restrict all these ports to trusted network clients or use a VPN/encrypted tunnel. Never expose CDP, VNC, or noVNC to the public internet or through an unauthenticated tunnel. See [DOCS.md](DOCS.md#security-and-limitations) for the Chrome sandbox capability and other limits.
 
 Authentication persistence has not been verified on real Home Assistant OS hardware.
+
+## License
+
+The original code and documentation in this repository are licensed under the [MIT License](LICENSE). Third-party software and assets retain their own licenses.
